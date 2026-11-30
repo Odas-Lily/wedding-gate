@@ -1,0 +1,1290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Invite Gate — Wedding QR Check-in</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#4A188C">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Invite Gate">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<!-- Firebase (official CDN). If these fail to load, the app falls back to per-device storage. -->
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-database-compat.js"></script>
+<style>
+  :root{
+    --ink:#2A1145; --ink-soft:#6B5A80;
+    --purple:#4A188C; --purple-deep:#35116A; --purple-mist:#EDE7F7;
+    --gold:#C1993A; --gold-soft:#DFC58C; --gold-mist:#F7F0DF;
+    --green:#2A634C; --green-mist:#E4EEE9;
+    --ground:#F8F6FC; --card:#ffffff;
+    --ok:#2A634C; --ok-bg:#E4EEE9;
+    --warn:#A87B1E; --warn-bg:#F8EFD9;
+    --bad:#9E2F3E; --bad-bg:#F7E3E6;
+    --radius:16px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    background:var(--ground);color:var(--ink);
+    display:flex;flex-direction:column;max-width:520px;margin:0 auto;min-height:100dvh;
+  }
+  header{
+    padding:16px 18px 12px;
+    background:linear-gradient(160deg,var(--purple-mist) 0%,#FBF6EC 100%);
+    border-bottom:1px solid #e5def2;
+  }
+  .head-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+  .monogram h1{font-family:Georgia,serif;font-weight:400;font-size:24px;letter-spacing:.5px}
+  .monogram h1 em{font-style:italic;color:var(--purple-deep)}
+  .event-sub{font-size:12px;color:var(--ink-soft);margin-top:2px;letter-spacing:.3px}
+  .badges{display:flex;flex-direction:column;gap:4px;align-items:flex-end}
+  .net,.role{font-size:10px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;padding:4px 10px;border-radius:99px;white-space:nowrap}
+  .net.on{background:var(--ok-bg);color:var(--ok)}
+  .net.off{background:var(--warn-bg);color:var(--warn)}
+  .role.usher{background:#f1edf9;color:var(--ink-soft)}
+  .role.org{background:var(--purple-mist);color:var(--purple-deep)}
+  .stats{display:flex;gap:8px;margin-top:11px}
+  .stat{flex:1;background:rgba(255,255,255,.75);border:1px solid #e8e1f4;border-radius:12px;padding:7px 8px;text-align:center}
+  .stat b{display:block;font-size:18px;font-family:Georgia,serif;color:var(--purple-deep)}
+  .stat span{font-size:10px;text-transform:uppercase;letter-spacing:.7px;color:var(--ink-soft)}
+
+  main{flex:1;overflow-y:auto;padding:16px 16px 92px}
+  .panel{display:none}
+  .panel.active{display:block}
+  h2.section{font-family:Georgia,serif;font-weight:400;font-size:19px;margin:6px 2px 12px}
+  .hint{font-size:12.5px;color:var(--ink-soft);line-height:1.55;margin:0 2px 14px}
+
+  .field{margin-bottom:10px}
+  .field label{display:block;font-size:11.5px;text-transform:uppercase;letter-spacing:.7px;color:var(--ink-soft);margin:0 2px 5px}
+  input[type=text],input[type=number],input[type=password]{
+    width:100%;padding:13px 14px;font-size:16px;border:1.5px solid #ddd4ee;
+    border-radius:12px;background:#fff;color:var(--ink);outline:none;
+  }
+  input:focus{border-color:var(--purple)}
+  .row{display:flex;gap:8px}
+  .row .grow{flex:1}
+  .row .narrow{width:100px}
+  button{font-size:15px;font-weight:600;border:none;border-radius:12px;padding:13px 18px;cursor:pointer;transition:transform .06s}
+  button:active{transform:scale(.97)}
+  button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+  .btn-primary{background:var(--purple);color:#fff;width:100%}
+  .btn-quiet{background:var(--purple-mist);color:var(--purple-deep)}
+  .btn-danger{background:var(--bad-bg);color:var(--bad)}
+  .btn-ghost{background:transparent;color:var(--ink-soft);font-weight:500;font-size:13px;padding:8px 10px}
+
+  .guest{background:var(--card);border:1px solid #eae4f5;border-radius:var(--radius);padding:12px 13px;margin-bottom:9px;display:flex;align-items:center;gap:11px}
+  .guest .avatar{width:38px;height:38px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-family:Georgia,serif;font-size:16px;color:#fff}
+  .guest .info{flex:1;min-width:0}
+  .guest .info b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .guest .info small{font-size:12px;color:var(--ink-soft)}
+  .pill{font-size:10.5px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;padding:4px 9px;border-radius:99px;flex-shrink:0}
+  .pill.in{background:var(--ok-bg);color:var(--ok)}
+  .pill.out{background:#f1edf9;color:var(--ink-soft)}
+  .pill.part{background:var(--gold-mist);color:var(--warn)}
+  .vip-tag{display:inline-block;font-size:9.5px;font-weight:800;letter-spacing:.8px;padding:2px 7px;border-radius:99px;background:var(--gold-soft);color:var(--purple-deep);vertical-align:2px;margin-left:5px}
+  .tier-toggle{display:flex;background:var(--purple-mist);border-radius:12px;padding:4px;gap:4px;margin:2px 0 10px}
+  .tier-toggle button{flex:1;background:transparent;color:var(--ink-soft);font-size:14px;padding:10px 8px;border-radius:9px}
+  .tier-toggle button.on{background:#fff;color:var(--purple-deep);box-shadow:0 1px 4px rgba(42,17,69,.12)}
+  .tier-toggle button.on.vip{background:var(--purple);color:var(--gold-soft)}
+  .guest-actions{display:flex;flex-shrink:0}
+  .icon-btn{background:none;border:none;padding:8px 7px;font-size:17px;cursor:pointer;color:var(--purple-deep)}
+  .empty{text-align:center;padding:42px 20px;color:var(--ink-soft);font-size:14px;line-height:1.6}
+  .empty .big{font-size:34px;margin-bottom:8px}
+  .list-tools{display:flex;gap:8px;margin:14px 0 10px}
+  .list-tools button{flex:1;font-size:13px;padding:10px 8px}
+
+  .lock{text-align:center;padding:36px 20px;background:var(--card);border:1px solid #eae4f5;border-radius:var(--radius)}
+  .lock .big{font-size:32px;margin-bottom:10px}
+  .lock p{font-size:13px;color:var(--ink-soft);line-height:1.6;margin-bottom:16px}
+  .lock input{text-align:center;margin-bottom:10px}
+
+  .overlay{position:fixed;inset:0;background:rgba(42,17,69,.55);z-index:40;display:none;align-items:flex-end;justify-content:center}
+  .overlay.show{display:flex}
+  .sheet{background:var(--ground);width:100%;max-width:520px;border-radius:22px 22px 0 0;padding:18px 18px 26px;max-height:88dvh;overflow-y:auto}
+  .sheet-handle{width:42px;height:4px;border-radius:4px;background:#cfc6e3;margin:0 auto 14px}
+  .ticket{background:#fff;border-radius:18px;overflow:hidden;border:1px solid #e6dff3;box-shadow:0 8px 30px rgba(74,24,140,.16)}
+  .ticket-top{background:linear-gradient(135deg,var(--purple) 0%,var(--purple-deep) 60%,#2A0B55 100%);color:#fff;text-align:center;padding:17px 16px 13px}
+  .ticket-top .serif{font-family:Georgia,serif;font-size:20px}
+  .ticket-top small{display:block;font-size:11px;letter-spacing:1.4px;text-transform:uppercase;opacity:.85;margin-top:4px}
+  .ticket.vip{border:2px solid var(--gold)}
+  .ticket.vip .ticket-top{box-shadow:inset 0 -3px 0 var(--gold)}
+  .ticket.vip .ticket-top .serif,.ticket.vip .ticket-top small{color:var(--gold-soft)}
+  .ticket.vip .ticket-name{color:var(--purple-deep)}
+  .ticket-tier{display:none;margin:0 auto 6px;font-size:11px;font-weight:800;letter-spacing:2.5px;color:var(--purple-deep);background:var(--gold-soft);border:1px solid var(--gold);padding:5px 14px;border-radius:99px;width:max-content}
+  .ticket.vip .ticket-tier{display:block}
+  .ticket-perf{height:0;border-top:2px dashed var(--gold-soft);position:relative}
+  .ticket-perf::before,.ticket-perf::after{content:"";position:absolute;top:-9px;width:18px;height:18px;border-radius:50%;background:var(--ground)}
+  .ticket-perf::before{left:-10px}.ticket-perf::after{right:-10px}
+  .ticket-body{padding:18px 16px;text-align:center}
+  .qr-holder{display:flex;justify-content:center;margin:4px 0 12px}
+  .ticket-name{font-family:Georgia,serif;font-size:21px}
+  .ticket-meta{font-size:12.5px;color:var(--ink-soft);margin-top:4px}
+  .ticket-code{font-family:ui-monospace,Menlo,monospace;font-size:15px;font-weight:600;color:var(--ink-soft);margin-top:10px;letter-spacing:3px}
+  .sheet-actions{display:flex;gap:8px;margin-top:14px}
+  .sheet-actions button{flex:1}
+
+  #reader{border-radius:var(--radius);overflow:hidden;background:#161221;min-height:60px}
+  #reader video{border-radius:var(--radius)}
+  .scan-tools{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+  .scan-tools button{flex:1;min-width:130px}
+  .cam-note{font-size:12px;color:var(--ink-soft);margin-top:10px;line-height:1.5;text-align:center}
+  .pending-badge{display:none;margin-top:10px;text-align:center;font-size:12.5px;background:var(--warn-bg);color:var(--warn);padding:9px 12px;border-radius:12px}
+  .pending-badge.show{display:block}
+  .lookup{margin-top:20px}
+  .admit-btn{background:var(--ok-bg);color:var(--ok);font-size:12px;padding:8px 13px}
+
+  /* live dashboard */
+  .live-hero{background:linear-gradient(150deg,#fff 0%,var(--purple-mist) 100%);border:1px solid #e6dff3;border-radius:var(--radius);padding:20px 18px;text-align:center}
+  .live-num b{font-family:Georgia,serif;font-size:52px;color:var(--purple-deep);line-height:1}
+  .live-num span{font-size:14px;color:var(--ink-soft)}
+  .live-num span b{font-size:15px;font-family:inherit;color:var(--ink)}
+  .live-bar{height:10px;background:#e7e0f3;border-radius:99px;margin:16px 6px 10px;overflow:hidden}
+  .live-bar div{height:100%;width:0%;background:linear-gradient(90deg,var(--purple),var(--gold));border-radius:99px;transition:width .6s ease}
+  .live-sub{font-size:13px;color:var(--ink-soft);margin-top:4px}
+  .feed-time{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:var(--purple-deep);flex-shrink:0}
+
+  /* full-screen scan verdict */
+  #verdict{
+    position:fixed;inset:0;z-index:70;display:none;
+    flex-direction:column;align-items:center;justify-content:center;
+    text-align:center;padding:32px 24px;color:#fff;
+  }
+  #verdict.show{display:flex}
+  #verdict.ok{background:linear-gradient(160deg,#1F4D3A,#2A634C)}
+  #verdict.dup{background:linear-gradient(160deg,#8F6A18,#A87B1E)}
+  #verdict.bad{background:linear-gradient(160deg,#8C2937,#9E2F3E)}
+  #verdict.vip{background:radial-gradient(circle at 50% 28%,#5B23A8 0%,#35116A 45%,#1E0840 100%)}
+  #verdict.vip .v-icon,#verdict.vip .v-verdict{color:var(--gold-soft)}
+  #verdict.vip .v-next{border-color:var(--gold-soft)}
+  #verdict .v-seats{display:flex;gap:9px;justify-content:center;margin-top:16px;flex-wrap:wrap;max-width:300px}
+  #verdict .v-seats i{width:16px;height:16px;border-radius:50%;border:2px solid rgba(255,255,255,.8)}
+  #verdict .v-seats i.used{background:#fff}
+  #verdict.vip .v-seats i{border-color:var(--gold-soft)}
+  #verdict.vip .v-seats i.used{background:var(--gold-soft)}
+  #verdict .v-note{margin-top:14px;font-size:15px;font-weight:700;letter-spacing:.3px;background:rgba(255,255,255,.14);padding:9px 16px;border-radius:12px;max-width:320px}
+  #verdict .v-note:empty{display:none}
+  #verdict .v-icon{font-size:84px;line-height:1}
+  #verdict .v-verdict{font-size:30px;font-weight:800;letter-spacing:1px;margin-top:18px}
+  #verdict .v-who{font-family:Georgia,serif;font-size:27px;margin-top:12px}
+  #verdict .v-detail{font-size:15px;margin-top:10px;opacity:.92;line-height:1.55;max-width:320px}
+  #verdict .v-next{margin-top:34px;background:rgba(255,255,255,.18);color:#fff;border:1.5px solid rgba(255,255,255,.55);padding:15px 34px;font-size:16px;border-radius:99px}
+
+  nav{
+    position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:520px;
+    background:rgba(255,255,255,.94);backdrop-filter:blur(10px);
+    border-top:1px solid #e7e0f3;display:flex;z-index:30;padding-bottom:env(safe-area-inset-bottom);
+  }
+  nav button{flex:1;background:none;border-radius:0;padding:10px 0 12px;font-size:11px;font-weight:600;color:var(--ink-soft);display:flex;flex-direction:column;gap:3px;align-items:center}
+  nav button .ico{font-size:20px}
+  nav button.active{color:var(--purple-deep)}
+
+  .toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;font-size:13.5px;padding:10px 18px;border-radius:99px;z-index:80;opacity:0;transition:opacity .25s;pointer-events:none;max-width:90%;text-align:center}
+  .toast.show{opacity:1}
+
+  body.guest header,body.guest main,body.guest nav{display:none}
+  #guestView{display:none}
+  body.guest #guestView{
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    min-height:100dvh;padding:24px 20px;text-align:center;
+    background:linear-gradient(170deg,#EDE7F7 0%,#FBF6EE 55%,#F6EEE0 100%);
+  }
+  #guestView .gv-eyebrow{font-size:11px;letter-spacing:3px;text-transform:uppercase;color:var(--purple-deep);margin-bottom:10px}
+  #guestView h1{font-family:Georgia,serif;font-weight:400;font-size:34px;line-height:1.2}
+  #guestView h1 em{font-style:italic;color:var(--purple-deep)}
+  #guestView .gv-sub{font-size:13px;letter-spacing:1px;color:var(--ink-soft);margin-top:8px;text-transform:uppercase}
+  #guestView .gv-dear{font-family:Georgia,serif;font-style:italic;font-size:19px;margin-top:26px}
+  #guestView .gv-card{background:#fff;border-radius:18px;padding:20px 22px 16px;margin-top:16px;box-shadow:0 10px 34px rgba(74,24,140,.18);border:1px solid #e6dff3}
+  #guestView .gv-qr{display:flex;justify-content:center}
+  #guestView .gv-vip{display:none;margin-top:14px;font-size:11px;font-weight:800;letter-spacing:3px;color:var(--purple-deep);background:var(--gold-soft);border:1px solid var(--gold);padding:6px 16px;border-radius:99px}
+  #guestView .gv-admits{font-size:13px;color:var(--ink-soft);margin-top:8px}
+  #guestView .gv-ref{font-family:ui-monospace,Menlo,monospace;font-size:15px;font-weight:600;letter-spacing:3px;color:var(--ink-soft);margin-top:12px}
+  #guestView .gv-instr{font-size:12.5px;color:var(--ink-soft);margin-top:12px;line-height:1.55;max-width:280px}
+  #guestView .gv-foot{font-size:11px;color:#9E93B8;margin-top:22px;letter-spacing:.5px}
+
+  #printArea{display:none}
+  @media print{
+    body>*{display:none!important}
+    body{background:#fff;max-width:none}
+    #printArea{display:block!important;padding:0}
+    .p-grid{display:grid;grid-template-columns:1fr 1fr;gap:6mm}
+    .p-ticket{border:1px solid #C9BCE0;border-radius:4mm;padding:5mm;text-align:center;page-break-inside:avoid}
+    .p-ticket h3{font-family:Georgia,serif;font-weight:400;font-size:13pt;color:#4A188C}
+    .p-ticket .sub{font-size:8pt;letter-spacing:1px;text-transform:uppercase;color:#6B5A80;margin:1mm 0 3mm}
+    .p-ticket .nm{font-family:Georgia,serif;font-size:12pt;margin-top:3mm}
+    .p-ticket .mt{font-size:8.5pt;color:#6B5A80}
+    .p-ticket .qr{display:flex;justify-content:center}
+    .p-ticket .cd{font-family:monospace;font-size:9.5pt;font-weight:600;letter-spacing:2px;color:#6B5A80;margin-top:2mm}
+  }
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="head-row">
+    <div class="monogram">
+      <h1 class="serif" id="eventTitle">Codas <em>&amp;</em> Obinna</h1>
+      <div class="event-sub" id="eventSub">December 2026 · Abuja · Strictly by invitation</div>
+    </div>
+    <div class="badges">
+      <span class="net off" id="netBadge">Connecting…</span>
+      <span class="role usher" id="roleBadge">Scanner</span>
+    </div>
+  </div>
+  <div class="stats">
+    <div class="stat"><b id="statGuests">0</b><span>Invites</span></div>
+    <div class="stat"><b id="statSeats">0</b><span>Seats</span></div>
+    <div class="stat"><b id="statIn">0</b><span>Checked in</span></div>
+  </div>
+</header>
+
+<main>
+  <!-- ============ SCANNER (default — no unlock needed) ============ -->
+  <section class="panel active" id="panel-scan">
+    <h2 class="section">Door check-in</h2>
+    <div id="reader" aria-label="QR camera view"></div>
+    <div class="scan-tools">
+      <button class="btn-primary" id="camBtn" onclick="toggleCamera()">Start camera</button>
+      <button class="btn-quiet" id="torchBtn" style="display:none" onclick="toggleTorch()">🔦 Torch</button>
+      <button class="btn-quiet" onclick="document.getElementById('qrFile').click()">Scan from photo</button>
+      <input type="file" id="qrFile" accept="image/*" style="display:none" onchange="scanFromFile(this)">
+    </div>
+    <div class="pending-badge" id="pendingBadge"></div>
+
+    <div class="lookup">
+      <div class="field">
+        <label for="lookupName">Can't scan? Enter the guest's entry code</label>
+        <input type="text" id="lookupName" placeholder="e.g. K7NPQ4 (or search a name)" autocomplete="off" autocapitalize="characters" oninput="lookup()">
+      </div>
+      <div id="lookupResults"></div>
+    </div>
+
+    <div class="field" style="margin-top:8px">
+      <label for="sDevice">This phone's name (shows on check-in records)</label>
+      <div class="row">
+        <input class="grow" type="text" id="sDevice" placeholder="e.g. Main door — Ada">
+        <button class="btn-quiet" onclick="saveDevice()">Save</button>
+      </div>
+    </div>
+    <p class="cam-note" id="modeNote"></p>
+  </section>
+
+  <!-- ============ LIVE DASHBOARD ============ -->
+  <section class="panel" id="panel-live">
+    <h2 class="section">Live arrivals</h2>
+    <div class="live-hero">
+      <div class="live-num"><b id="liveIn">0</b><span> of <b id="liveTotal">0</b> guests arrived</span></div>
+      <div class="live-bar"><div id="liveBarFill"></div></div>
+      <div class="live-sub" id="liveSeats">0 of 0 seats filled</div>
+      <div class="live-sub" id="liveRate"></div>
+    </div>
+    <h2 class="section" style="margin-top:20px">Just walked in</h2>
+    <div id="liveFeed"><div class="empty"><div class="big">🥂</div>Waiting for the first arrival…</div></div>
+  </section>
+
+  <!-- ============ ORGANIZER (locked) ============ -->
+  <section class="panel" id="panel-org">
+    <div id="orgWait" style="display:none"><div class="lock"><div class="big">⏳</div><p>Connecting to the event…</p></div></div>
+    <div id="orgSetup" style="display:none">
+      <div class="lock">
+        <div class="big">🔐</div>
+        <p>Welcome! Set an organizer passphrase to begin.<br>Only someone with this passphrase can create or edit invites — scanner phones never need it.</p>
+        <input type="password" id="setupPass" placeholder="Choose a passphrase">
+        <input type="password" id="setupPass2" placeholder="Repeat passphrase">
+        <button class="btn-primary" onclick="doSetup()">Create organizer keys</button>
+      </div>
+    </div>
+    <div id="orgLocked" style="display:none">
+      <div class="lock">
+        <div class="big">🔒</div>
+        <p>Organizer area — creating and editing invites is locked.<br>Ushers don't need anything here; check-in works from the Scan tab.</p>
+        <input type="password" id="unlockPass" placeholder="Organizer passphrase">
+        <button class="btn-primary" onclick="doUnlock()">Unlock</button>
+      </div>
+    </div>
+    <div id="orgTools" style="display:none">
+      <h2 class="section">Guest list</h2>
+      <div class="field">
+        <label for="gName">Guest name</label>
+        <div class="row">
+          <input class="grow" type="text" id="gName" placeholder="e.g. Ngozi Adeyemi" autocomplete="off">
+          <input class="narrow" type="number" id="gParty" min="1" max="20" value="1" aria-label="Party size" title="Seats">
+        </div>
+      </div>
+      <div class="tier-toggle" role="radiogroup" aria-label="Ticket type">
+        <button type="button" id="tierReg" class="on" role="radio" aria-checked="true" onclick="setTier('regular')">Regular</button>
+        <button type="button" id="tierVip" class="vip" role="radio" aria-checked="false" onclick="setTier('vip')">★ VIP</button>
+      </div>
+      <button class="btn-primary" onclick="addGuest()">Add guest &amp; generate code</button>
+      <div class="list-tools">
+        <button class="btn-quiet" onclick="toggleBulk()">⬆ Bulk import (CSV)</button>
+        <button class="btn-quiet" onclick="exportCodesCSV()">⬇ Export codes CSV</button>
+      </div>
+      <div id="bulkBox" style="display:none">
+        <div class="field">
+          <label for="csvText">One guest per line: Name, seats, VIP (seats and VIP optional — write "vip" in the third column for VIP guests). Paste from Excel/Sheets — commas or semicolons both work.</label>
+          <textarea id="csvText" rows="6" placeholder="Ngozi Adeyemi, 2, vip&#10;Chidi Okafor; 4&#10;Amara Eze" style="width:100%;padding:13px 14px;font-size:15px;border:1.5px solid #ddd4ee;border-radius:12px;background:#fff;color:var(--ink);outline:none;font-family:inherit;resize:vertical"></textarea>
+        </div>
+        <div class="row">
+          <button class="btn-quiet" onclick="document.getElementById('csvFile').click()">Load .csv file</button>
+          <input type="file" id="csvFile" accept=".csv,text/csv,.txt" style="display:none" onchange="csvFromFile(this)">
+          <button class="btn-primary grow" onclick="bulkImport()">Import guests</button>
+        </div>
+      </div>
+      <div class="list-tools">
+        <button class="btn-quiet" onclick="printAll()">🖨 Print all invites</button>
+        <button class="btn-quiet" onclick="exportData()">Export backup</button>
+      </div>
+      <div id="guestList"></div>
+
+      <h2 class="section" style="margin-top:26px">Event details</h2>
+      <div class="field"><label for="sTitle">Couple / event name</label><input type="text" id="sTitle"></div>
+      <div class="field"><label for="sSub">Subtitle (date · venue)</label><input type="text" id="sSub"></div>
+      <div class="field"><label for="sVipNote">What ushers see when a VIP is scanned</label><input type="text" id="sVipNote" placeholder="Please escort to the VIP section"></div>
+      <div class="field"><label for="sUrl">Invite page link (this site's address)</label><input type="text" id="sUrl" placeholder="https://odas-lily.github.io/wedding-gate/" inputmode="url"></div>
+      <p class="hint">With this set, guests who scan their code with their own camera see a personal invitation page. Door phones verify the same code the same way.</p>
+      <button class="btn-primary" onclick="saveSettings()">Save details</button>
+
+      <h2 class="section" style="margin-top:26px">Danger zone</h2>
+      <div class="row" style="margin-bottom:8px">
+        <button class="btn-quiet grow" onclick="document.getElementById('backupFile').click()">Restore from backup</button>
+        <input type="file" id="backupFile" accept=".json,application/json" style="display:none" onchange="importBackup(this)">
+      </div>
+      <button class="btn-danger" style="width:100%" onclick="resetCheckins()">Reset all check-ins (every phone)</button>
+      <div style="text-align:center;margin-top:14px"><button class="btn-ghost" onclick="doLock()">🔒 Lock organizer area</button></div>
+    </div>
+  </section>
+</main>
+
+<nav aria-label="Sections">
+  <button class="active" id="tab-scan" onclick="showPanel('scan')"><span class="ico">📷</span>Scan</button>
+  <button id="tab-live" onclick="showPanel('live')"><span class="ico">📊</span>Live</button>
+  <button id="tab-org" onclick="showPanel('org')"><span class="ico">🔐</span>Organizer</button>
+</nav>
+
+<!-- full-screen scan verdict -->
+<div id="verdict" role="alertdialog" aria-live="assertive" onclick="dismissVerdict()">
+  <div class="v-icon" id="vIcon"></div>
+  <div class="v-verdict" id="vVerdict"></div>
+  <div class="v-who" id="vWho"></div>
+  <div class="v-detail" id="vDetail"></div>
+  <div class="v-seats" id="vSeats" aria-hidden="true"></div>
+  <div class="v-note" id="vNote"></div>
+  <button class="v-next" onclick="dismissVerdict()">Scan next guest</button>
+</div>
+
+<!-- QR ticket sheet -->
+<div class="overlay" id="ticketOverlay" onclick="if(event.target===this)closeTicket()">
+  <div class="sheet" role="dialog" aria-modal="true">
+    <div class="sheet-handle"></div>
+    <div class="ticket" id="ticketCard">
+      <div class="ticket-top">
+        <div class="serif" id="tTitle"></div>
+        <small id="tSub"></small>
+      </div>
+      <div class="ticket-perf"></div>
+      <div class="ticket-body">
+        <div class="qr-holder"><div id="qrBox"></div></div>
+        <div class="ticket-name" id="tName"></div>
+        <div class="ticket-meta" id="tMeta"></div>
+        <div class="ticket-tier" id="tTier" style="margin-top:10px">★ VIP</div>
+        <div class="ticket-code" id="tCode"></div>
+      </div>
+    </div>
+    <div class="sheet-actions">
+      <button class="btn-primary" onclick="shareTicket()">Share</button>
+      <button class="btn-quiet" onclick="downloadTicket()">Save PNG</button>
+      <button class="btn-quiet" onclick="closeTicket()">Close</button>
+    </div>
+  </div>
+</div>
+
+<section id="guestView" aria-label="Your invitation">
+  <div class="gv-eyebrow">You are warmly invited</div>
+  <h1 id="gvTitle"></h1>
+  <div class="gv-sub" id="gvSub"></div>
+  <div class="gv-dear" id="gvDear"></div>
+  <div class="gv-vip" id="gvVip">★ VIP GUEST</div>
+  <div class="gv-card"><div class="gv-qr" id="gvQr"></div><div class="gv-ref" id="gvRef"></div></div>
+  <div class="gv-admits" id="gvAdmits"></div>
+  <div class="gv-instr">This is your personal entry pass. Please present this code at the entrance on the day — our team will scan it to welcome you in. Kindly don't share it; it admits your party only once.</div>
+  <div class="gv-foot">With love · save this page or take a screenshot</div>
+</section>
+
+<div id="printArea"><div class="p-grid" id="printGrid"></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* =====================================================================
+   Invite Gate v4 — Firebase realtime sync + Eventbrite-style scan flow
+   ---------------------------------------------------------------------
+   ▼▼▼ PASTE YOUR FIREBASE CONFIG BETWEEN THE MARKERS ▼▼▼
+   Get it from: console.firebase.google.com → your project →
+   Project settings → Your apps → SDK setup and configuration → Config
+===================================================================== */
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyCuqreMpjzy84az9g--ltTHeT7_4kTSW08",
+  authDomain: "wedding-gate.firebaseapp.com",
+  databaseURL: "https://wedding-gate-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "wedding-gate",
+  storageBucket: "wedding-gate.firebasestorage.app",
+  messagingSenderId: "505421978932",
+  appId: "1:505421978932:web:1d78157e6f83d5438f1961"
+};
+/* Example of what it should look like when filled in:
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSy....",
+  authDomain: "wedding-gate.firebaseapp.com",
+  databaseURL: "https://wedding-gate-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "wedding-gate",
+  storageBucket: "wedding-gate.appspot.com",
+  messagingSenderId: "1234567890",
+  appId: "1:1234567890:web:abc123"
+};
+   ▲▲▲ END CONFIG ▲▲▲
+=====================================================================
+   ARCHITECTURE
+   - Realtime DB paths:  gate/core (event, guests, pubkey, encrypted
+     privkey)  ·  gate/checkins/<guestId> = {at, by}
+   - Every phone subscribes live → refreshes, check-ins, and guest
+     edits appear on all devices within ~1s. State survives refreshes
+     because the server is the source of truth (localStorage is only
+     a warm-start cache).
+   - Duplicate prevention is ATOMIC: check-ins are written with a
+     Firebase transaction — if two phones scan the same code in the
+     same instant, exactly one wins; the other sees ALREADY USED.
+   - Privilege separation unchanged: ECDSA P-256. Public key verifies
+     (all phones); private key signs, stored AES-GCM-encrypted under
+     the organizer passphrase (PBKDF2 200k). Ushers cannot mint codes.
+   - No Firebase config / no network → graceful per-device fallback.
+===================================================================== */
+let MODE="local";           // firebase | claude | local
+let fdb=null, coreLoaded=false;
+let CORE=null;              // {event,baseUrl,pub,lock,guests[]}
+let PRIV=null;              // decrypted signing key — memory only
+let checked={}, localSeen={}, pendingWrites=[];
+let device={label:""};
+let online=false, currentTicket=null, scanner=null, camOn=false;
+let lastCode="", codeGone=true, missFrames=0, verifying=false;
+let newTier="regular";
+
+const DEFAULT_EVENT={title:"Codas & Obinna",sub:"December 2026 · Abuja · Strictly by invitation"};
+const $=id=>document.getElementById(id);
+const AV_COLORS=["#4A188C","#2A634C","#C1993A","#6B3FB8","#3F7D63","#8A6A2E"];
+const enc=s=>new TextEncoder().encode(s);
+
+/* ---------- encoding ---------- */
+function b64u(a){let s="";a.forEach(b=>s+=String.fromCharCode(b));return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");}
+function fromB64u(s){s=s.replace(/-/g,"+").replace(/_/g,"/");while(s.length%4)s+="=";const b=atob(s),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a;}
+function randHex(n){const a=new Uint8Array(n/2);crypto.getRandomValues(a);return[...a].map(b=>b.toString(16).padStart(2,"0")).join("");}
+
+/* ---------- ECDSA ---------- */
+function guestMsg(id,name){return id+"|"+name.trim().toLowerCase();}
+async function signGuest(id,name){
+  const k=await crypto.subtle.importKey("jwk",PRIV,{name:"ECDSA",namedCurve:"P-256"},false,["sign"]);
+  return b64u(new Uint8Array(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},k,enc(guestMsg(id,name)))));
+}
+async function verifyGuestSig(g,sigB64){
+  try{
+    const k=await crypto.subtle.importKey("jwk",CORE.pub,{name:"ECDSA",namedCurve:"P-256"},false,["verify"]);
+    return await crypto.subtle.verify({name:"ECDSA",hash:"SHA-256"},k,fromB64u(sigB64),enc(guestMsg(g.id,g.name)));
+  }catch(e){return false;}
+}
+
+/* ---------- attestation: signs seat count + ticket type ----------
+   Kept separate from the QR signature so upgrading someone to VIP
+   never changes their QR. A record edited in the database without
+   the organizer key fails this check at the door. */
+function attMsg(g){return"ATT|"+g.id+"|"+g.party+"|"+(g.tier==="vip"?"vip":"regular");}
+async function signAtt(g){
+  const k=await crypto.subtle.importKey("jwk",PRIV,{name:"ECDSA",namedCurve:"P-256"},false,["sign"]);
+  return b64u(new Uint8Array(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},k,enc(attMsg(g)))));
+}
+async function verifyAtt(g){
+  if(!g.att)return null; // legacy guest, signed before tiers existed
+  try{
+    const k=await crypto.subtle.importKey("jwk",CORE.pub,{name:"ECDSA",namedCurve:"P-256"},false,["verify"]);
+    return await crypto.subtle.verify({name:"ECDSA",hash:"SHA-256"},k,fromB64u(g.att),enc(attMsg(g)));
+  }catch(e){return false;}
+}
+function isVip(g){return g&&g.tier==="vip";}
+
+/* ---------- passphrase-protected private key ---------- */
+async function deriveAes(pass,saltB64){
+  const km=await crypto.subtle.importKey("raw",enc(pass),"PBKDF2",false,["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2",salt:fromB64u(saltB64),iterations:200000,hash:"SHA-256"},km,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+}
+async function encryptPriv(privJwk,pass){
+  const salt=b64u(crypto.getRandomValues(new Uint8Array(16)));
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const key=await deriveAes(pass,salt);
+  const ct=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,enc(JSON.stringify(privJwk)));
+  return{salt,iv:b64u(iv),ct:b64u(new Uint8Array(ct))};
+}
+async function decryptPriv(lock,pass){
+  const key=await deriveAes(pass,lock.salt);
+  const pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:fromB64u(lock.iv)},key,fromB64u(lock.ct));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+
+/* ---------- payload ---------- */
+function rawCode(g){return"WP2|"+g.id+"|"+g.sig;}
+function payload(g){
+  const u=(CORE.baseUrl||"").trim();
+  if(!u)return rawCode(g);
+  return u.replace(/#.*$/,"")+"#"+rawCode(g)+"|"+encodeURIComponent(g.name)+"|"+encodeURIComponent(CORE.event.title)+"|"+encodeURIComponent(CORE.event.sub)+"|"+(g.ref||"")+"|"+(isVip(g)?"vip":"")+"|"+g.party;
+}
+
+/* ---------- sync engine ---------- */
+function lsGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}
+function lsSet(k,v){try{localStorage.setItem(k,v);}catch(e){}}
+
+function initSync(){
+  // warm-start from cache immediately
+  const cached=lsGet("gate:core");
+  if(cached){try{CORE=JSON.parse(cached);}catch(e){}}
+  const dev=lsGet("gate:device");
+  if(dev){try{device=JSON.parse(dev);}catch(e){}}
+  $("sDevice").value=device.label||"";
+
+  if(FIREBASE_CONFIG&&typeof firebase!=="undefined"&&firebase.initializeApp){
+    try{
+      firebase.initializeApp(FIREBASE_CONFIG);
+      fdb=firebase.database();
+      MODE="firebase";
+      fdb.ref(".info/connected").on("value",s=>{setNet(!!s.val());if(s.val())flushPending();});
+      fdb.ref("gate/core").on("value",snap=>{
+        coreLoaded=true;
+        const raw=snap.val();
+        if(raw){try{CORE=JSON.parse(raw);lsSet("gate:core",raw);}catch(e){}}
+        render();renderOrgPanel();
+      },err=>{coreLoaded=true;render();renderOrgPanel();toast("Database error: "+String(err&&err.code||err));});
+      fdb.ref("gate/checkins").on("value",snap=>{
+        checked=snap.val()||{};
+        // keep this phone's offline admissions visible until they sync
+        Object.keys(localSeen).forEach(id=>{
+          if(pendingWrites.some(w=>w.id===id)){
+            const s=checked[id],l=localSeen[id];
+            if(!s||(s.count||0)<(l.count||0))checked[id]=l;
+          }
+        });
+        render();
+      });
+      $("modeNote").textContent="Live sync on — check-ins appear on every door phone instantly.";
+      setTimeout(()=>{if(!coreLoaded){coreLoaded=true;renderOrgPanel();}},5000);
+      return;
+    }catch(e){/* fall through */}
+  }
+  MODE=(typeof window!=="undefined"&&window.storage)?"claude":"local";
+  coreLoaded=true;
+  if(MODE==="claude")claudeBoot();
+  else{
+    const chk=lsGet("gate:checkins");
+    if(chk){try{checked=JSON.parse(chk);}catch(e){}}
+    setNet(true);
+  }
+  $("modeNote").textContent=MODE==="claude"
+    ?"Running inside Claude — data syncs through Claude storage."
+    :"⚠ No live sync configured — data stays on this phone only. Add the Firebase config to enable multi-phone sync.";
+  render();renderOrgPanel();
+}
+async function claudeBoot(){
+  try{
+    const r=await window.storage.get("wedqr4:core",true);
+    if(r&&r.value){CORE=JSON.parse(r.value);lsSet("gate:core",r.value);}
+    const c=await window.storage.list("checkin:",true);
+    if(c&&c.keys)c.keys.forEach(k=>{checked[k.slice(8)]=checked[k.slice(8)]||{at:null,by:""};});
+    setNet(true);
+  }catch(e){setNet(false);}
+  render();renderOrgPanel();
+  setInterval(async()=>{try{
+    const c=await window.storage.list("checkin:",true);
+    if(c&&c.keys){const f={};c.keys.forEach(k=>{f[k.slice(8)]=checked[k.slice(8)]||{at:null,by:""};});checked=f;
+      Object.keys(localSeen).forEach(id=>{if(!checked[id])checked[id]=localSeen[id];});render();}
+    setNet(true);
+  }catch(e){setNet(false);}},12000);
+}
+async function persistCore(){
+  const raw=JSON.stringify(CORE);
+  lsSet("gate:core",raw);
+  if(MODE==="firebase"){
+    try{await fdb.ref("gate/core").set(raw);}catch(e){toast("Saved on this phone — will sync when online");}
+  }else if(MODE==="claude"){
+    try{await window.storage.set("wedqr4:core",raw,true);}catch(e){}
+  }
+}
+function persistCheckinsLocal(){if(MODE==="local")lsSet("gate:checkins",JSON.stringify(checked));}
+
+/* ---------- admissions: one scan = one person, up to the party size ----------
+   Check-in record: {count, at, by, lastAt, lastBy}
+   count = people admitted on this pass so far. Records from before
+   multi-scan (no count) are treated as fully used. */
+function usedCount(g){
+  const c=checked[g.id];
+  if(!c)return 0;
+  return typeof c.count==="number"?c.count:g.party;
+}
+function bump(cur,party,scan){
+  if(cur===null||cur===undefined)return{count:1,at:scan.at,by:scan.by,lastAt:scan.at,lastBy:scan.by};
+  if(typeof cur.count!=="number"||cur.count>=party)return undefined; // full → abort
+  return Object.assign({},cur,{count:cur.count+1,lastAt:scan.at,lastBy:scan.by});
+}
+/* claim one admission; atomic in firebase mode. returns {committed, rec, existing} */
+async function writeCheckin(g,scan){
+  const id=g.id;
+  if(MODE==="firebase"&&online){
+    try{
+      const res=await fdb.ref("gate/checkins/"+id).transaction(cur=>bump(cur,g.party,scan));
+      const val=res.snapshot?res.snapshot.val():null;
+      if(res.committed){checked[id]=val;return{committed:true,rec:val};}
+      return{committed:false,existing:val};
+    }catch(e){
+      if(/permission/i.test(String(e&&(e.code||e.message)||e)))
+        toast("Database rules need updating for multi-scan — see setup note");
+      /* otherwise fall through to offline queue */
+    }
+  }
+  const next=bump(checked[id]||null,g.party,scan);
+  if(!next)return{committed:false,existing:checked[id]};
+  checked[id]=next;localSeen[id]=next;persistCheckinsLocal();
+  if(MODE==="firebase"){pendingWrites.push({id,party:g.party,scan});updatePendingBadge();}
+  else if(MODE==="claude"){
+    try{await window.storage.set("checkin:"+id,JSON.stringify(next),true);}catch(e){}
+  }
+  return{committed:true,rec:next};
+}
+async function flushPending(){
+  if(!pendingWrites.length||MODE!=="firebase")return;
+  const still=[];let conflicts=0;
+  for(const w of pendingWrites){
+    try{
+      const res=await fdb.ref("gate/checkins/"+w.id).transaction(cur=>bump(cur,w.party,w.scan));
+      if(!res.committed)conflicts++;
+    }catch(e){still.push(w);}
+  }
+  pendingWrites=still;updatePendingBadge();
+  if(!still.length){
+    localSeen={};
+    toast(conflicts?("⚠ "+conflicts+" offline admission"+(conflicts>1?"s":"")+" exceeded a pass's limit on another phone"):"All offline check-ins synced ✓");
+  }
+}
+function updatePendingBadge(){
+  const b=$("pendingBadge");
+  if(pendingWrites.length){b.classList.add("show");b.textContent="⏳ "+pendingWrites.length+" check-in"+(pendingWrites.length>1?"s":"")+" waiting to sync — sends automatically";}
+  else b.classList.remove("show");
+}
+function setNet(on){
+  online=on;const b=$("netBadge");
+  b.className="net "+(on?"on":"off");
+  b.textContent=MODE==="firebase"?(on?"Live":"Offline"):(MODE==="claude"?(on?"Synced":"Offline"):"This device");
+}
+
+/* ---------- organizer setup / unlock ---------- */
+function renderOrgPanel(){
+  const wait=!coreLoaded;
+  const setup=coreLoaded&&(!CORE||!CORE.pub);
+  $("orgWait").style.display=wait?"block":"none";
+  $("orgSetup").style.display=setup?"block":"none";
+  $("orgLocked").style.display=(coreLoaded&&!setup&&!PRIV)?"block":"none";
+  $("orgTools").style.display=(coreLoaded&&!setup&&PRIV)?"block":"none";
+  const r=$("roleBadge");
+  r.className="role "+(PRIV?"org":"usher");
+  r.textContent=PRIV?"Organizer":"Scanner";
+  if(PRIV&&CORE){$("sTitle").value=CORE.event.title;$("sSub").value=CORE.event.sub;$("sUrl").value=CORE.baseUrl||"";$("sVipNote").value=CORE.event.vipNote||"";}
+}
+async function doSetup(){
+  const p1=$("setupPass").value,p2=$("setupPass2").value;
+  if(p1.length<6){toast("Passphrase should be at least 6 characters");return;}
+  if(p1!==p2){toast("Passphrases don't match");return;}
+  const kp=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
+  const privJwk=await crypto.subtle.exportKey("jwk",kp.privateKey);
+  const pubJwk=await crypto.subtle.exportKey("jwk",kp.publicKey);
+  CORE={event:{...DEFAULT_EVENT},baseUrl:"",pub:pubJwk,lock:await encryptPriv(privJwk,p1),guests:[]};
+  PRIV=privJwk;
+  await persistCore();
+  $("setupPass").value="";$("setupPass2").value="";
+  render();renderOrgPanel();
+  toast("Organizer keys created — you're unlocked");
+}
+async function doUnlock(){
+  const p=$("unlockPass").value;
+  if(!p){toast("Enter the passphrase");return;}
+  try{PRIV=await decryptPriv(CORE.lock,p);}
+  catch(e){toast("Wrong passphrase");return;}
+  $("unlockPass").value="";
+  await ensureRefs();render();
+  renderOrgPanel();toast("Organizer unlocked");
+}
+function doLock(){PRIV=null;renderOrgPanel();showPanel("scan");toast("Organizer locked");}
+
+/* ---------- entry code: 6-char PNR-style (no O/0, I/1/L — never misread) ---------- */
+const REF_ALPHABET="ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // 31 chars → 31^6 ≈ 887M combos
+function genRef(){
+  let r;
+  do{
+    const a=new Uint8Array(6);crypto.getRandomValues(a);
+    r=[...a].map(b=>REF_ALPHABET[b%REF_ALPHABET.length]).join("");
+  }while((CORE&&CORE.guests||[]).some(g=>g.ref===r));
+  return r;
+}
+async function ensureRefs(){
+  if(!PRIV||!CORE)return;
+  let changed=false;
+  for(const g of (CORE.guests||[])){
+    if(!g.ref||/^\d+$/.test(g.ref)){g.ref=genRef();changed=true;} // also upgrade old numeric codes
+    if(!g.tier){g.tier="regular";changed=true;}
+    if(!g.att||!(await verifyAtt(g))){g.att=await signAtt(g);changed=true;} // seal seats + tier
+  }
+  if(changed)await persistCore();
+}
+
+/* ---------- guests ---------- */
+async function addGuest(){
+  if(!PRIV)return;
+  const name=$("gName").value.trim();
+  const party=Math.max(1,parseInt($("gParty").value||"1",10));
+  if(!name){toast("Enter a guest name");return;}
+  const id=randHex(10);
+  const g={id,name,party,tier:newTier,ref:genRef(),sig:await signGuest(id,name)};
+  g.att=await signAtt(g);
+  CORE.guests.unshift(g);
+  await persistCore();
+  $("gName").value="";$("gParty").value="1";setTier("regular");
+  render();openTicket(g);
+}
+function setTier(t){
+  newTier=t==="vip"?"vip":"regular";
+  $("tierReg").classList.toggle("on",newTier==="regular");
+  $("tierVip").classList.toggle("on",newTier==="vip");
+  $("tierReg").setAttribute("aria-checked",newTier==="regular");
+  $("tierVip").setAttribute("aria-checked",newTier==="vip");
+}
+async function toggleTier(id){
+  if(!PRIV)return;
+  const g=CORE.guests.find(x=>x.id===id);if(!g)return;
+  const to=isVip(g)?"regular":"vip";
+  if(!confirm((to==="vip"?"Upgrade ":"Change ")+g.name+" to "+(to==="vip"?"VIP":"Regular")+"?\n\nTheir QR code stays the same — no need to resend the invite."))return;
+  g.tier=to;g.att=await signAtt(g);
+  await persistCore();render();
+  toast(g.name+" is now "+(to==="vip"?"★ VIP":"Regular"));
+}
+async function removeGuest(id){
+  if(!PRIV)return;
+  const g=CORE.guests.find(x=>x.id===id);if(!g)return;
+  if(!confirm("Remove "+g.name+"? Their QR code will stop working."))return;
+  CORE.guests=CORE.guests.filter(x=>x.id!==id);
+  await persistCore();render();
+}
+/* ---------- live dashboard ---------- */
+function renderLive(){
+  const guests=(CORE&&CORE.guests)||[];
+  const inGuests=guests.filter(g=>usedCount(g)>0);
+  const totalSeats=guests.reduce((s,g)=>s+g.party,0);
+  const people=guests.reduce((s,g)=>s+Math.min(usedCount(g),g.party),0);
+  const complete=guests.filter(g=>usedCount(g)>=g.party).length;
+  const vipTotal=guests.filter(isVip).reduce((s,g)=>s+g.party,0);
+  const vipIn=guests.filter(isVip).reduce((s,g)=>s+Math.min(usedCount(g),g.party),0);
+  $("liveIn").textContent=people;
+  $("liveTotal").textContent=totalSeats;
+  $("liveBarFill").style.width=(totalSeats?Math.round(people/totalSeats*100):0)+"%";
+  $("liveSeats").textContent=complete+" of "+guests.length+" invites fully arrived"+(vipTotal?" · ★ "+vipIn+" of "+vipTotal+" VIPs in":"");
+  const cutoff=Date.now()-10*60*1000;
+  const lastTime=c=>c?(c.lastAt||c.at):null;
+  const recent=inGuests.filter(g=>{const t=lastTime(checked[g.id]);return t&&new Date(t).getTime()>cutoff;}).length;
+  $("liveRate").textContent=recent?("▲ "+recent+" invite"+(recent>1?"s":"")+" scanned in the last 10 minutes"):"";
+  const feed=$("liveFeed");
+  const arrivals=inGuests
+    .map(g=>({g,c:checked[g.id]}))
+    .filter(x=>x.c&&lastTime(x.c))
+    .sort((a,b)=>new Date(lastTime(b.c))-new Date(lastTime(a.c)))
+    .slice(0,30);
+  if(!arrivals.length){
+    feed.innerHTML='<div class="empty"><div class="big">🥂</div>Waiting for the first arrival…</div>';
+    return;
+  }
+  feed.innerHTML=arrivals.map(({g,c},i)=>`
+    <div class="guest">
+      <div class="avatar" style="background:${AV_COLORS[i%AV_COLORS.length]}">${escapeHtml(g.name[0].toUpperCase())}</div>
+      <div class="info"><b>${escapeHtml(g.name)}${isVip(g)?'<span class="vip-tag">VIP</span>':""}</b>
+        <small>${Math.min(usedCount(g),g.party)} of ${g.party} in${(c.lastBy||c.by)?" · "+escapeHtml(c.lastBy||c.by):""}</small>
+      </div>
+      <span class="feed-time">${fmtTime(c.lastAt||c.at)}</span>
+    </div>`).join("");
+}
+
+function render(){
+  const ev=(CORE&&CORE.event)||DEFAULT_EVENT;
+  const guests=(CORE&&CORE.guests)||[];
+  $("eventTitle").innerHTML=escapeHtml(ev.title).replace("&amp;","<em>&amp;</em>");
+  $("eventSub").textContent=ev.sub;
+  $("statGuests").textContent=guests.length;
+  $("statSeats").textContent=guests.reduce((s,g)=>s+g.party,0);
+  $("statIn").textContent=guests.reduce((s,g)=>s+Math.min(usedCount(g),g.party),0);
+  const list=$("guestList");if(!list){renderLive();return;}
+  if(!guests.length){
+    list.innerHTML='<div class="empty"><div class="big">💌</div>No invites yet.<br>Add your first guest above to create their unique QR code.</div>';
+    renderLive();
+    return;
+  }
+  list.innerHTML=guests.map((g,i)=>{
+    const c=checked[g.id];
+    return `<div class="guest">
+      <div class="avatar" style="background:${isVip(g)?"#C1993A":AV_COLORS[i%AV_COLORS.length]}">${escapeHtml(g.name[0].toUpperCase())}</div>
+      <div class="info"><b>${escapeHtml(g.name)}</b>
+        <small>${isVip(g)?'<span class="vip-tag" style="margin:0 4px 0 0">VIP</span>':""}${g.party} seat${g.party>1?"s":""} · code ${g.ref||"—"}${c&&c.at?" · first in "+fmtTime(c.at):""}</small>
+      </div>
+      ${statusPill(g)}
+      <div class="guest-actions">
+        <button class="icon-btn" title="Show QR" aria-label="Show QR for ${escapeHtml(g.name)}" onclick="openTicketById('${g.id}')">▣</button>
+        <button class="icon-btn" title="${isVip(g)?"Make regular":"Make VIP"}" aria-label="${isVip(g)?"Make regular":"Make VIP"}: ${escapeHtml(g.name)}" onclick="toggleTier('${g.id}')" style="color:${isVip(g)?"#C1993A":"#B9AECB"}">★</button>
+        ${c?`<button class="icon-btn" title="Undo last admission" aria-label="Undo last admission for ${escapeHtml(g.name)}" onclick="undoCheckin('${g.id}')">↩</button>`:""}
+        <button class="icon-btn" title="Remove" aria-label="Remove ${escapeHtml(g.name)}" onclick="removeGuest('${g.id}')">✕</button>
+      </div>
+    </div>`;}).join("");
+  renderLive();
+}
+
+function statusPill(g){
+  const u=Math.min(usedCount(g),g.party);
+  if(!u)return'<span class="pill out">Invited</span>';
+  if(u<g.party)return'<span class="pill part">'+u+'/'+g.party+' in</span>';
+  return'<span class="pill in">'+(g.party>1?g.party+'/'+g.party+' in':'In')+'</span>';
+}
+
+/* ---------- entry-code / name lookup (usher fallback) ---------- */
+function lookupRow(g,canAdmit){
+  const left=g.party-Math.min(usedCount(g),g.party);
+  return `<div class="guest">
+    <div class="info"><b>${escapeHtml(g.name)}${isVip(g)?'<span class="vip-tag">VIP</span>':""}</b><small>${g.party} seat${g.party>1?"s":""}${PRIV?" · code "+(g.ref||"—"):""}${left&&left<g.party?" · "+left+" still to come":""}</small></div>
+    ${left&&canAdmit?'<button class="admit-btn" onclick="manualAdmit(\''+g.id+'\')">Admit 1</button>':statusPill(g)}
+  </div>`;
+}
+function lookup(){
+  const q=$("lookupName").value.trim();
+  const out=$("lookupResults");
+  const guests=(CORE&&CORE.guests)||[];
+  // entry-code match first (case-insensitive, exact)
+  if(/^[A-Za-z0-9]{5,6}$/.test(q)){
+    const g=guests.find(x=>(x.ref||"").toUpperCase()===q.toUpperCase());
+    if(g){out.innerHTML=lookupRow(g,true);return;}
+    if(q.length===6&&!/^[a-z]+$/i.test(q)){ // looks like a code, not a name
+      out.innerHTML='<div class="hint" style="margin-top:6px">No guest with entry code '+escapeHtml(q.toUpperCase())+'.</div>';
+      return;
+    }
+  }
+  if(q.length<2){out.innerHTML="";return;}
+  const hits=guests.filter(g=>g.name.toLowerCase().includes(q.toLowerCase())).slice(0,6);
+  if(!hits.length){out.innerHTML='<div class="hint" style="margin-top:6px">No guest matches “'+escapeHtml(q)+'”.</div>';return;}
+  out.innerHTML=hits.map(g=>lookupRow(g,!!PRIV)).join("")
+    +(!PRIV?'<div class="hint" style="margin-top:6px">To admit without a QR scan, ask the guest for the 6-character entry code on their invite and type it above.</div>':"");
+}
+async function manualAdmit(id){
+  ensureAudio();
+  const g=(CORE&&CORE.guests||[]).find(x=>x.id===id);if(!g)return;
+  await admit(g,(device.label||"door phone")+" · manual");
+  lookup();
+}
+
+/* ---------- bulk CSV import / codes export ---------- */
+function toggleBulk(){const b=$("bulkBox");b.style.display=b.style.display==="none"?"block":"none";}
+function splitLine(line,sep){
+  const out=[];let cur="",q=false;
+  for(let i=0;i<line.length;i++){
+    const ch=line[i];
+    if(ch==='"'){q=!q;continue;}
+    if(ch===sep&&!q){out.push(cur);cur="";continue;}
+    cur+=ch;
+  }
+  out.push(cur);return out;
+}
+function parseCSV(text){
+  const lines=text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+  if(!lines.length)return[];
+  // pick the separator per line, so rows pasted from different sources can be mixed
+  const sepFor=l=>{
+    if(l.includes("\t"))return"\t";
+    const bare=l.replace(/"[^"]*"/g,""); // ignore separators inside quoted names
+    return bare.includes(";")?";":",";
+  };
+  let rows=lines.map(l=>splitLine(l,sepFor(l)));
+  if(rows.length&&/^(name|guest)/i.test((rows[0][0]||"").trim()))rows.shift(); // header row
+  return rows
+    .map(r=>({name:(r[0]||"").trim(),party:Math.min(20,Math.max(1,parseInt((r[1]||"1").trim(),10)||1)),
+              tier:/^\s*(vip|★|yes|y|x|1|true)\s*$/i.test(r[2]||"")?"vip":"regular"}))
+    .filter(g=>g.name);
+}
+async function csvFromFile(input){
+  const f=input.files&&input.files[0];if(!f)return;
+  $("csvText").value=await f.text();
+  input.value="";
+  toast("File loaded — review, then tap Import guests");
+}
+async function bulkImport(){
+  if(!PRIV)return;
+  const rows=parseCSV($("csvText").value);
+  if(!rows.length){toast("No valid rows found — format is: Name, seats");return;}
+  const existing=new Set((CORE.guests||[]).map(g=>g.name.toLowerCase()));
+  const dupes=rows.filter(r=>existing.has(r.name.toLowerCase())).length;
+  if(!confirm("Import "+rows.length+" guests"+(dupes?"?\n\nNote: "+dupes+" name(s) already exist on the list and will be added as separate invites — check for accidental doubles afterwards.":"?")))return;
+  toast("Generating "+rows.length+" signed invites…");
+  for(const r of rows){
+    const id=randHex(10);
+    const g={id,name:r.name,party:r.party,tier:r.tier,ref:genRef(),sig:await signGuest(id,r.name)};
+    g.att=await signAtt(g);
+    CORE.guests.unshift(g);
+  }
+  await persistCore();
+  $("csvText").value="";$("bulkBox").style.display="none";
+  render();
+  toast(rows.length+" guests imported ✓ — total "+CORE.guests.length);
+}
+function exportCodesCSV(){
+  if(!PRIV)return;
+  if(!(CORE.guests||[]).length){toast("No guests yet");return;}
+  const lines=["name;seats;ticket;entry_code;invite_link"];
+  CORE.guests.forEach(g=>lines.push('"'+g.name.replace(/"/g,"'")+'";'+g.party+";"+(isVip(g)?"VIP":"Regular")+";"+(g.ref||"")+";"+payload(g)));
+  const a=document.createElement("a");
+  a.download="wedding-invite-codes.csv";
+  a.href="data:text/csv;charset=utf-8,"+encodeURIComponent(lines.join("\n"));
+  a.click();
+  toast("Codes CSV saved — one row per guest");
+}
+
+/* ---------- ticket / share / print ---------- */
+function openTicketById(id){const g=CORE.guests.find(x=>x.id===id);if(g)openTicket(g);}
+function openTicket(g){
+  currentTicket=g;
+  $("tTitle").textContent=CORE.event.title;
+  $("tSub").textContent=CORE.event.sub;
+  $("tName").textContent=g.name;
+  $("tMeta").textContent=isVip(g)?"":("Admits "+g.party+(g.party>1?" guests":" guest")); // VIP cards carry no number; the door still enforces it
+  $("ticketCard").classList.toggle("vip",isVip(g));
+  $("tCode").textContent="Entry code · "+(g.ref||"—");
+  $("qrBox").innerHTML="";
+  new QRCode($("qrBox"),{text:payload(g),width:210,height:210,colorDark:"#4A188C",colorLight:"#ffffff",correctLevel:QRCode.CorrectLevel.M});
+  $("ticketOverlay").classList.add("show");
+}
+function closeTicket(){$("ticketOverlay").classList.remove("show");}
+function ticketCanvas(g){
+  const src=$("qrBox").querySelector("canvas")||$("qrBox").querySelector("img");
+  const W=640,H=880,c=document.createElement("canvas");c.width=W;c.height=H;
+  const x=c.getContext("2d");
+  x.fillStyle="#fff";x.fillRect(0,0,W,H);
+  const grad=x.createLinearGradient(0,0,W,200);
+  grad.addColorStop(0,"#4A188C");grad.addColorStop(1,"#35116A");
+  x.fillStyle=grad;x.fillRect(0,0,W,190);
+  if(isVip(g)){x.fillStyle="#C1993A";x.fillRect(0,184,W,6);x.strokeStyle="#C1993A";x.lineWidth=8;x.strokeRect(4,4,W-8,H-8);}
+  x.fillStyle=isVip(g)?"#DFC58C":"#fff";x.textAlign="center";
+  x.font="italic 40px Georgia";x.fillText(CORE.event.title,W/2,90);
+  x.font="16px Georgia";x.globalAlpha=.9;x.fillText(CORE.event.sub.toUpperCase(),W/2,135);x.globalAlpha=1;
+  x.strokeStyle="#C1993A";x.setLineDash([10,8]);x.lineWidth=3;
+  x.beginPath();x.moveTo(0,190);x.lineTo(W,190);x.stroke();x.setLineDash([]);
+  const qs=380;x.drawImage(src,(W-qs)/2,240,qs,qs);
+  x.fillStyle="#2A1145";x.font="34px Georgia";x.fillText(g.name,W/2,690);
+  if(!isVip(g)){x.fillStyle="#6B5A80";x.font="20px sans-serif";x.fillText("Admits "+g.party+(g.party>1?" guests":" guest"),W/2,728);}
+  if(isVip(g)){
+    x.fillStyle="#DFC58C";x.strokeStyle="#C1993A";x.lineWidth=2;x.beginPath();
+    if(x.roundRect)x.roundRect(W/2-70,206,140,30,15);else x.rect(W/2-70,206,140,30);
+    x.fill();x.stroke();x.fillStyle="#35116A";x.font="bold 15px sans-serif";x.fillText("★  V I P  ★",W/2,226);
+  }
+  x.font="600 27px monospace";x.fillStyle="#6B5A80";x.fillText("Entry code  "+(g.ref||""),W/2,792);
+  x.font="13px sans-serif";x.fillStyle="#A99BC0";x.fillText("Please present this code at the entrance · non-transferable",W/2,838);
+  return c;
+}
+function downloadTicket(){
+  const g=currentTicket;if(!g)return;
+  const a=document.createElement("a");
+  a.download="invite-"+g.name.replace(/\s+/g,"-").toLowerCase()+".png";
+  a.href=ticketCanvas(g).toDataURL("image/png");a.click();
+  toast("Invite PNG saved");
+}
+async function shareTicket(){
+  const g=currentTicket;if(!g)return;
+  try{
+    const blob=await new Promise(r=>ticketCanvas(g).toBlob(r,"image/png"));
+    const file=new File([blob],"invite-"+g.name.replace(/\s+/g,"-").toLowerCase()+".png",{type:"image/png"});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){
+      await navigator.share({files:[file],title:CORE.event.title+" — invitation",
+        text:"Dear "+g.name+", you're warmly invited to "+CORE.event.title+". Please present this QR code at the entrance."+((CORE.baseUrl||"").trim()?" Your personal invite: "+payload(g):"")});
+    }else{downloadTicket();toast("Sharing not supported here — PNG saved instead");}
+  }catch(e){/* cancelled */}
+}
+function printAll(){
+  if(!CORE.guests.length){toast("No guests to print yet");return;}
+  const grid=$("printGrid");grid.innerHTML="";
+  CORE.guests.forEach(g=>{
+    const d=document.createElement("div");d.className="p-ticket";
+    d.innerHTML='<h3>'+escapeHtml(CORE.event.title)+'</h3><div class="sub">'+escapeHtml(CORE.event.sub)+'</div><div class="qr"></div>'
+      +'<div class="nm">'+escapeHtml(g.name)+'</div><div class="mt">'+(isVip(g)?'<b style="color:#9C7623;letter-spacing:2px">★ VIP</b>':'Admits '+g.party+(g.party>1?' guests':' guest'))+'</div>'
+      +'<div class="cd">Entry code · '+(g.ref||"—")+'</div>';
+    grid.appendChild(d);
+    new QRCode(d.querySelector(".qr"),{text:payload(g),width:150,height:150,colorDark:"#4A188C",colorLight:"#ffffff",correctLevel:QRCode.CorrectLevel.M});
+  });
+  setTimeout(()=>window.print(),300);
+}
+
+/* ---------- audio feedback ---------- */
+let AC=null;
+function ensureAudio(){try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();if(AC.state==="suspended")AC.resume();}catch(e){}}
+function beep(ok,vip){
+  if(!AC)return;
+  try{
+    const t=AC.currentTime;
+    const tone=(f,start,dur)=>{
+      const o=AC.createOscillator(),g=AC.createGain();
+      o.frequency.value=f;o.type="sine";
+      g.gain.setValueAtTime(.28,t+start);
+      g.gain.exponentialRampToValueAtTime(.001,t+start+dur);
+      o.connect(g);g.connect(AC.destination);
+      o.start(t+start);o.stop(t+start+dur);
+    };
+    if(vip){tone(1046,0,.14);tone(1568,.13,.26);}
+    else if(ok)tone(1318,0,.18);
+    else{tone(340,0,.16);tone(340,.21,.16);}
+  }catch(e){}
+}
+
+/* ---------- full-screen verdict ---------- */
+let verdictTimer=null;
+function showVerdict(cls,verdict,who,detail,autoDismiss,opts){
+  opts=opts||{};
+  pauseScan();
+  codeGone=false;missFrames=0;
+  const v=$("verdict");
+  v.className="show "+cls;
+  $("vIcon").textContent=cls==="vip"?"★":(cls==="ok"?"✓":(cls==="dup"?"⚠":"✕"));
+  $("vVerdict").textContent=verdict;
+  $("vWho").textContent=who||"";
+  $("vDetail").textContent=detail||"";
+  $("vNote").textContent=opts.note||"";
+  const seats=$("vSeats");seats.innerHTML="";
+  if(opts.total>1){for(let i=0;i<opts.total;i++){const d=document.createElement("i");if(i<opts.used)d.className="used";seats.appendChild(d);}}
+  const good=cls==="ok"||cls==="vip";
+  beep(good,cls==="vip");
+  if(navigator.vibrate)navigator.vibrate(cls==="vip"?[60,40,120]:(good?[70]:[90,60,90]));
+  clearTimeout(verdictTimer);
+  if(autoDismiss)verdictTimer=setTimeout(dismissVerdict,cls==="vip"?3600:2600);
+}
+function dismissVerdict(){
+  clearTimeout(verdictTimer);
+  $("verdict").className="";
+  resumeScan();
+}
+function pauseScan(){try{if(camOn&&scanner)scanner.pause(true);}catch(e){}}
+function resumeScan(){try{if(camOn&&scanner)scanner.resume();}catch(e){}}
+function dupDetail(g,existing){
+  const t=existing&&(existing.lastAt||existing.at),by=existing&&(existing.lastBy||existing.by);
+  let d=g.party>1?("All "+g.party+" admissions on this pass are used"):"This pass was already used";
+  if(t)d+=" · last at "+fmtTime(t);
+  if(by)d+=" by "+by;
+  return d+". Possible screenshot re-use — check ID before admitting.";
+}
+
+/* one person through the door on this pass */
+async function admit(g,by){
+  const used=usedCount(g);
+  if(used>=g.party){showVerdict("dup","ALREADY USED",g.name,dupDetail(g,checked[g.id]),false,{used:g.party,total:g.party});return;}
+  const scan={at:new Date().toISOString(),by};
+  const res=await writeCheckin(g,scan);
+  if(!res.committed){showVerdict("dup","ALREADY USED",g.name,dupDetail(g,res.existing),false,{used:g.party,total:g.party});return;}
+  render();
+  const n=res.rec.count,left=g.party-n;
+  let detail=g.party>1
+    ?("Guest "+n+" of "+g.party+" · "+(left?left+" more can enter on this pass":"pass now complete"))
+    :"Admits 1 · "+fmtTime(scan.at);
+  if(MODE==="firebase"&&!online)detail+=" · offline, will sync";
+  const vip=isVip(g);
+  showVerdict(vip?"vip":"ok",vip?"VIP · GOOD TO GO":"GOOD TO GO",g.name,detail,true,
+    {used:n,total:g.party,note:vip?((CORE.event&&CORE.event.vipNote)||"Please escort to the VIP section"):(left?"Move the camera away, then scan again for the next guest":"")});
+}
+
+/* ---------- verification ---------- */
+async function verify(text,fromCamera){
+  const rawText=(text||"").trim();
+  // a pass still sitting in front of the camera must leave the frame before it counts again
+  if(fromCamera&&rawText===lastCode&&!codeGone)return;
+  if(verifying)return;
+  verifying=true;
+  try{await verifyInner(rawText);}finally{verifying=false;}
+}
+async function verifyInner(rawText){
+  lastCode=rawText;codeGone=false;missFrames=0;
+
+  const idx=rawText.indexOf("WP2|");
+  const parts=(idx>=0?rawText.slice(idx):rawText).split("|");
+  if(parts.length<3||parts[0]!=="WP2"){showVerdict("bad","INVALID CODE","","This is not an invite code for this event.");return;}
+  if(!CORE||!CORE.pub){showVerdict("bad","NOT SET UP","","This phone hasn't loaded the event yet — check the connection and the Firebase config.");return;}
+  const g=(CORE.guests||[]).find(x=>x.id===parts[1]);
+  if(!g){showVerdict("bad","INVALID CODE","","No matching invite — it may have been revoked.");return;}
+  const sigOk=await verifyGuestSig(g,parts[2]);
+  if(!sigOk||g.sig!==parts[2]){showVerdict("bad","INVALID CODE",g.name,"Signature check failed — do not admit.");return;}
+  if((await verifyAtt(g))===false){showVerdict("bad","RECORD TAMPERED",g.name,"This guest's seat count or ticket type was changed without the organiser's key. Do not admit — call the organiser.");return;}
+
+  await admit(g,device.label||"door phone");
+}
+
+/* ---------- camera / photo ---------- */
+let torchOn=false;
+async function toggleCamera(){
+  if(camOn){await stopCamera();return;}
+  ensureAudio();
+  try{
+    scanner=scanner||new Html5Qrcode("reader");
+    await scanner.start({facingMode:"environment"},{fps:10,qrbox:{width:230,height:230}},
+      t=>verify(t,true),
+      ()=>{if(++missFrames>=4)codeGone=true;}); // ~0.4s with no code in view
+    camOn=true;$("camBtn").textContent="Stop camera";
+    $("torchBtn").style.display="block";
+  }catch(e){toast("Camera unavailable here — use 'Scan from photo', or open the site in Chrome/Safari.");}
+}
+async function stopCamera(){
+  try{await scanner.stop();}catch(e){}
+  camOn=false;torchOn=false;
+  $("camBtn").textContent="Start camera";
+  $("torchBtn").style.display="none";$("torchBtn").textContent="🔦 Torch";
+}
+async function toggleTorch(){
+  if(!camOn||!scanner)return;
+  try{
+    await scanner.applyVideoConstraints({advanced:[{torch:!torchOn}]});
+    torchOn=!torchOn;
+    $("torchBtn").textContent=torchOn?"🔦 Torch off":"🔦 Torch";
+  }catch(e){toast("Torch not supported on this camera");}
+}
+async function scanFromFile(input){
+  ensureAudio();
+  const f=input.files&&input.files[0];if(!f)return;
+  try{scanner=scanner||new Html5Qrcode("reader");await verify(await scanner.scanFile(f,false),false);}
+  catch(e){showVerdict("bad","NO QR FOUND","","Try a sharper, well-lit photo of the code.");}
+  input.value="";
+}
+
+/* ---------- settings / data ---------- */
+async function saveSettings(){
+  if(!PRIV)return;
+  CORE.event.title=$("sTitle").value.trim()||CORE.event.title;
+  CORE.event.sub=$("sSub").value.trim()||CORE.event.sub;
+  CORE.baseUrl=$("sUrl").value.trim();
+  CORE.event.vipNote=$("sVipNote").value.trim();
+  await persistCore();render();toast("Event details saved");
+}
+function saveDevice(){
+  device.label=$("sDevice").value.trim();
+  lsSet("gate:device",JSON.stringify(device));
+  toast(device.label?("This phone is now “"+device.label+"”"):"Device name cleared");
+}
+function exportData(){
+  if(!PRIV)return;
+  const dump={core:CORE,checkins:checked,exportedAt:new Date().toISOString()};
+  const a=document.createElement("a");
+  a.download="wedding-guests-backup.json";
+  a.href="data:application/json;charset=utf-8,"+encodeURIComponent(JSON.stringify(dump,null,2));
+  a.click();
+}
+async function undoCheckin(id){
+  if(!PRIV)return;
+  const g=CORE.guests.find(x=>x.id===id);if(!g)return;
+  const used=Math.min(usedCount(g),g.party);
+  if(!confirm("Undo the last admission for "+g.name+"? ("+used+" of "+g.party+" in → "+(used-1)+" of "+g.party+")"))return;
+  const drop=cur=>(!cur||typeof cur.count!=="number"||cur.count<=1)?null:Object.assign({},cur,{count:cur.count-1});
+  delete localSeen[id];
+  if(MODE==="firebase"){
+    try{await fdb.ref("gate/checkins/"+id).transaction(drop);}catch(e){toast("Couldn't reach the database");return;}
+  }else{
+    const nx=drop(checked[id]);if(nx)checked[id]=nx;else delete checked[id];
+    if(MODE==="claude"){try{if(nx)await window.storage.set("checkin:"+id,JSON.stringify(nx),true);else await window.storage.delete("checkin:"+id,true);}catch(e){}}
+    else persistCheckinsLocal();
+  }
+  render();toast("Last admission undone for "+g.name);
+}
+async function importBackup(input){
+  if(!PRIV)return;
+  const f=input.files&&input.files[0];if(!f)return;
+  try{
+    const dump=JSON.parse(await f.text());
+    if(!dump.core||!dump.core.pub)throw new Error("bad");
+    if(!confirm("Replace the current event with this backup? ("+((dump.core.guests||[]).length)+" guests)")){input.value="";return;}
+    CORE=dump.core;
+    await persistCore();
+    if(dump.checkins&&Object.keys(dump.checkins).length){
+      Object.assign(checked,dump.checkins);
+      if(MODE==="firebase"){try{await fdb.ref("gate/checkins").update(dump.checkins);}catch(e){}}
+      else persistCheckinsLocal();
+    }
+    await ensureRefs();
+    render();renderOrgPanel();
+    toast("Backup restored — "+((CORE.guests||[]).length)+" guests");
+  }catch(e){toast("Not a valid backup file");}
+  input.value="";
+}
+async function resetCheckins(){
+  if(!PRIV)return;
+  if(!confirm("Clear ALL check-in marks on every phone? (Guest list and codes stay.)"))return;
+  checked={};localSeen={};pendingWrites=[];updatePendingBadge();
+  if(MODE==="firebase"){try{await fdb.ref("gate/checkins").remove();}catch(e){toast("Couldn't reach the database");return;}}
+  else if(MODE==="claude"){
+    try{const c=await window.storage.list("checkin:",true);if(c&&c.keys)for(const k of c.keys)await window.storage.delete(k,true);}catch(e){}
+  }else persistCheckinsLocal();
+  render();toast("Check-ins reset everywhere");
+}
+
+/* ---------- guest invite view ---------- */
+function tryGuestView(){
+  const h=(location.hash||"").replace(/^#/,"");
+  const idx=h.indexOf("WP2|");
+  if(idx<0)return false;
+  const p=h.slice(idx).split("|");
+  if(p.length<3)return false;
+  const code=p.slice(0,3).join("|");
+  const name=p[3]?safeDecode(p[3]):"";
+  const title=p[4]?safeDecode(p[4]):DEFAULT_EVENT.title;
+  const sub=p[5]?safeDecode(p[5]):DEFAULT_EVENT.sub;
+  const ref=p[6]||"";
+  const vip=p[7]==="vip";
+  const party=parseInt(p[8]||"0",10);
+  document.body.classList.add("guest");
+  if(vip)$("gvVip").style.display="inline-block";
+  if(party&&!vip)$("gvAdmits").textContent="Admits "+party+(party>1?" guests — each guest is scanned in at the entrance":" guest");
+  $("gvTitle").innerHTML=escapeHtml(title).replace("&amp;","<em>&amp;</em>");
+  $("gvSub").textContent=sub;
+  $("gvDear").textContent=name?("Dear "+name+","):"";
+  $("gvRef").textContent=ref?("Entry code · "+ref):"";
+  new QRCode($("gvQr"),{text:code,width:220,height:220,colorDark:"#4A188C",colorLight:"#ffffff",correctLevel:QRCode.CorrectLevel.M});
+  document.title=title+" — Invitation";
+  return true;
+}
+function safeDecode(s){try{return decodeURIComponent(s);}catch(e){return s;}}
+
+/* ---------- UI plumbing ---------- */
+function showPanel(name){
+  document.querySelectorAll(".panel").forEach(p=>p.classList.remove("active"));
+  document.querySelectorAll("nav button").forEach(b=>b.classList.remove("active"));
+  $("panel-"+name).classList.add("active");
+  $("tab-"+name).classList.add("active");
+  if(name!=="scan"&&camOn)stopCamera();
+  if(name==="org")renderOrgPanel();
+}
+function fmtTime(iso){try{return new Date(iso).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});}catch(e){return"";}}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("show");clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove("show"),2800);}
+document.addEventListener("keydown",e=>{
+  if(e.key!=="Enter")return;
+  const a=document.activeElement&&document.activeElement.id;
+  if(a==="gName")addGuest();
+  else if(a==="unlockPass")doUnlock();
+  else if(a==="setupPass2")doSetup();
+});
+if(!tryGuestView())initSync();
+if("serviceWorker" in navigator&&location.protocol==="https:"){
+  navigator.serviceWorker.register("sw.js").catch(()=>{});
+}
+</script>
+</body>
+</html>
